@@ -26,6 +26,7 @@ const Subcmd TEST_CMD = //
         .setShort("t")
         .setDesc("Run the tests of a local package")
         .addOpt(OPT_JOBS)
+        .addOpt(OPT_TARGET_DIR)
         .addOpt(Opt{ "--coverage" }.setDesc("Enable code coverage analysis"))
         .setArg(
             Arg{ "TESTNAME" }.setRequired(false).setDesc("Test name to launch"))
@@ -34,6 +35,7 @@ const Subcmd TEST_CMD = //
 static rs::Result<void> testMain(const CliArgsView args) {
   bool enableCoverage = false;
   std::optional<std::string> testName;
+  std::optional<std::string_view> targetDir;
 
   for (auto itr = args.begin(); itr != args.end(); ++itr) {
     const std::string_view arg = *itr;
@@ -58,6 +60,11 @@ static rs::Result<void> testMain(const CliArgsView args) {
       setParallelism(numThreads);
     } else if (arg == "--coverage") {
       enableCoverage = true;
+    } else if (arg == "--target-dir") {
+      if (itr + 1 == args.end()) {
+        return Subcmd::missingOptArgumentFor(arg);
+      }
+      targetDir.emplace(*++itr);
     } else if (!testName) {
       testName = arg;
     } else {
@@ -65,8 +72,10 @@ static rs::Result<void> testMain(const CliArgsView args) {
     }
   }
 
-  const Manifest manifest = rs_try(Manifest::tryParse());
-  Builder builder(manifest.path.parent_path(), BuildProfile::Test);
+  const Manifest manifest = [targetDir](const Manifest& m) -> Manifest {
+    return targetDir.has_value() ? m.withTargetDir(targetDir.value()) : m;
+  }(rs_try(Manifest::tryParse()));
+  Builder builder(manifest, BuildProfile::Test);
   rs_try(builder.schedule(ScheduleOptions{ .includeDevDeps = true,
                                            .enableCoverage = enableCoverage }));
   return builder.test(std::move(testName));
